@@ -1,5 +1,5 @@
-// Supabase Edge Function: kirim-pengingat
-// Deploy: supabase functions deploy kirim-pengingat --no-verify-jwt
+// Supabase Edge Function: Pengingat
+// Deploy: supabase functions deploy Pengingat --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
 
