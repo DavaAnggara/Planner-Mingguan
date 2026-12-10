@@ -1,6 +1,3 @@
-self.addEventListener('install',()=>self.skipWaiting());
-self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
-
 /* ===== BLOK NOTIFIKASI 1: terima push dari server ===== */
 self.addEventListener('push',e=>{
   let d={};
