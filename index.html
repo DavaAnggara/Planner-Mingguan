@@ -679,31 +679,45 @@ function expMingguan(c,P){
    expPil(c,P,r.status||'—',xs[2]+10,y+rh2/2-11,[P.card,P.ink]);expT(c,r.tenggat?formatTanggal(r.tenggat):'—',xs[3]+12,y+rh2/2,'500 14px '+EXP_F,P.ink);a2.forEach((l,k)=>expT(c,l,xs[4]+10,y+10+10+k*20,'500 14px '+EXP_F,P.muted));y+=rh2});y+=10}
  return {w:W,h:expFoot(c,P,W,y)}}
 
+/* Jadwal harian: diambil langsung dari tampilan halaman Jadwal Harian (DOM → gambar). Jika browser tidak mendukung, memakai gambar buatan canvas (cadangan). */
+async function expHarianDom(P){
+ const sec=$('schedule'),card=sec&&sec.querySelector('.card');if(!card)throw new Error('tampilan jadwal harian tidak ditemukan');
+ renderSchedule();const html=document.documentElement,tema0=html.dataset.theme,gelap=P.gelap,lebar=960;
+ const tgl=tglHarian(),a=data.kegiatan.filter(x=>x.tanggal===tgl),sel=a.filter(x=>x.selesai).length,label=tanggalDari(tgl).toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+ const host=document.createElement('div');host.setAttribute('aria-hidden','true');
+ host.style.cssText='position:fixed;left:-20000px;top:0;width:'+lebar+'px;box-sizing:border-box;padding:28px;pointer-events:none;color:var(--ink);font:14px Inter,"Segoe UI",Arial,sans-serif;';
+ host.style.setProperty('--bg',P.bg);host.style.setProperty('--white',gelap?'#07090d':'#ffffff');host.style.setProperty('--line',gelap?'#2c333f':'#e3e9f1');host.style.background=P.bg;
+ host.innerHTML='<div style="background:#1f3a5f;color:#fff;border-radius:14px;padding:20px 24px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:16px"><div><div style="font-size:26px;font-weight:800;letter-spacing:-.3px">Jadwal Harian</div><div style="font-size:15px;opacity:.85;margin-top:5px">'+aman(label)+'</div></div><div style="text-align:right;font-size:14px"><b style="font-size:15px">'+aman(data.pengaturan.nama||'')+'</b><div style="opacity:.85;margin-top:5px">'+sel+' dari '+a.length+' kegiatan selesai</div></div></div>';
+ const cl=card.cloneNode(true);cl.querySelectorAll('#dayNote,button').forEach(e=>e.remove());cl.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));cl.querySelectorAll('.slot.now').forEach(e=>e.classList.remove('now'));cl.querySelectorAll('.shiftnow').forEach(e=>e.remove());cl.querySelectorAll('[onclick]').forEach(e=>e.removeAttribute('onclick'));
+ cl.style.boxShadow='none';host.appendChild(cl);
+ const ft=document.createElement('div');ft.style.cssText='text-align:center;font-size:12px;color:var(--muted);margin-top:16px';ft.textContent='Dibuat dari Planner Mingguan · '+new Date().toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});host.appendChild(ft);
+ let svgUrl,W,H;
+ try{
+  html.dataset.theme=gelap?'dark':'light';document.body.appendChild(host);
+  W=lebar;H=Math.ceil(host.getBoundingClientRect().height);
+  const src=[host,...host.querySelectorAll('*')],out=host.cloneNode(true),dst=[out,...out.querySelectorAll('*')];
+  const gaya=cs=>{let t='';for(const p of cs)t+=p+':'+cs.getPropertyValue(p)+';';return t};
+  for(let i=0;i<src.length;i++){let cs=getComputedStyle(src[i]);dst[i].setAttribute('style',gaya(cs));
+   let ps=getComputedStyle(src[i],'::before'),ct=ps&&ps.content;if(ct&&ct!=='none'&&ct!=='normal'&&ct!=='""'){let sp=document.createElement('span');sp.textContent=ct.replace(/^["']|["']$/g,'');sp.setAttribute('style',gaya(ps));dst[i].insertBefore(sp,dst[i].firstChild)}}
+  out.style.position='static';out.style.left='auto';out.style.top='auto';out.setAttribute('xmlns','http://www.w3.org/1999/xhtml');
+  const xml=new XMLSerializer().serializeToString(out);
+  svgUrl='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+H+'"><foreignObject x="0" y="0" width="100%" height="100%">'+xml+'</foreignObject></svg>');
+ }finally{host.remove();if(tema0===undefined)delete html.dataset.theme;else html.dataset.theme=tema0}
+ const img=new Image();await new Promise((ok,gagal)=>{img.onload=ok;img.onerror=()=>gagal(new Error('gambar tampilan gagal dimuat'));img.src=svgUrl});
+ let s=2;while(W*H*s*s>16000000&&s>1)s-=.25;const cv=document.createElement('canvas');cv.width=Math.round(W*s);cv.height=Math.round(H*s);const c=cv.getContext('2d');c.fillStyle=P.bg;c.fillRect(0,0,cv.width,cv.height);c.drawImage(img,0,0,cv.width,cv.height);
+ c.getImageData(0,0,1,1);return cv}
+
+/* Cadangan: gambar jadwal harian buatan canvas (hanya linimasa, tanpa daftar kegiatan) */
 function expHarian(c,P){
- const W=1240,M=44,iw=W-2*M;let tgl=tglHarian(),a=data.kegiatan.filter(x=>x.tanggal===tgl).sort((x,y)=>(x.mulai||'').localeCompare(y.mulai||'')),sel=a.filter(x=>x.selesai).length,label=tanggalDari(tgl).toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'}),y=M;
+ const W=1240,M=44,iw=W-2*M;let tgl=tglHarian(),a=data.kegiatan.filter(x=>x.tanggal===tgl),sel=a.filter(x=>x.selesai).length,label=tanggalDari(tgl).toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'}),y=M;
  y=expHead(c,P,W,M,y,'Jadwal Harian',label,data.pengaturan.nama||'',sel+' dari '+a.length+' kegiatan selesai')+16;y=expRekap(c,P,M,y,iw,a)+16;
- let lw=690,gap=20,rw=iw-lw-gap,rx=M+lw+gap,pad=16,pw=rw-2*pad,sw=20,tc=60,rh=40,items=a.map(expSel).filter(Boolean),tanpa=a.filter(x=>expMnt(x.mulai)==null),[r0,r1]=expRange(items);
- expT(c,'LINIMASA',M,y+8,'800 12px '+EXP_F,P.muted);expT(c,'DAFTAR KEGIATAN',rx,y+8,'800 12px '+EXP_F,P.muted);y+=24;const gy=y;
- let rows=a.map(x=>{c.font='700 15px '+EXP_F;let ls=expWrap(c,x.nama,pw-32-84,2);return {x,ls,h:Math.max(54,16+ls.length*19+24)}}),listH=a.length?rows.reduce((t,r)=>t+r.h,0):48,need=pad+listH+16+24+4*34+pad,nr=(r1-r0)/30;
- while(nr*rh<need&&r1<1440){r1+=30;nr++}while(nr*rh<need&&r0>0){r0-=30;nr++}let gh=Math.max(nr*rh,need);
- /* panel kiri: linimasa */
- c.save();expRR(c,M,gy,lw,gh,12);c.clip();c.fillStyle=P.bg;c.fillRect(M,gy,lw,gh);c.fillStyle=P.alt;c.fillRect(M,gy,sw,gh);
+ let sw=20,tc=60,rh=40,items=a.map(expSel).filter(Boolean),tanpa=a.filter(x=>expMnt(x.mulai)==null),[r0,r1]=expRange(items),nr=(r1-r0)/30;
+ expT(c,'LINIMASA',M,y+8,'800 12px '+EXP_F,P.muted);y+=24;const gy=y,gh=nr*rh,lw=iw;
+ c.save();expRR(c,M,gy,lw,gh,12);c.clip();c.fillStyle=P.alt;c.fillRect(M,gy,sw,gh);
  SHIFT.forEach(sf=>{let s0=Math.max(expMnt(sf.a),r0),s1=Math.min(expMnt(sf.b),r1);if(s1>s0){let sy=gy+(s0-r0)/30*rh,sh=(s1-s0)/30*rh;c.fillStyle=EXP_TINT[sf.k]||'#888';c.fillRect(M,sy,sw,sh);if(sh>=84){c.save();c.translate(M+sw/2,sy+sh/2);c.rotate(-Math.PI/2);expT(c,sf.n.toUpperCase(),0,0,'800 10px '+EXP_F,sf.k==='pagi'?'#1b2433':'#ffffff','center');c.restore()}}});
- let gx=M+sw;expGrid(c,P,gx,gy,lw-sw,tc,0,nr,rh,r0);c.strokeStyle=P.line;c.lineWidth=1;c.beginPath();c.moveTo(gx+tc+.5,gy);c.lineTo(gx+tc+.5,gy+nr*rh);c.stroke();
+ let gx=M+sw;expGrid(c,P,gx,gy,lw-sw,tc,0,nr,rh,r0);c.strokeStyle=P.line;c.lineWidth=1;c.beginPath();c.moveTo(gx+tc+.5,gy);c.lineTo(gx+tc+.5,gy+gh);c.stroke();
  expLane(items).forEach(it=>{let aw=lw-sw-tc-12,w1=aw/it.n,bx=gx+tc+6+it.lane*w1,by=gy+(it.a-r0)/30*rh+1,bh=(it.b-it.a)/30*rh-2;expBlok(c,P,it.x,bx,by,w1-3,bh,it.n>1?12.5:15,expJam(it.a)+'–'+expJam(it.b))});
- c.restore();expRR(c,M+.5,gy+.5,lw-1,gh-1,12);c.strokeStyle=P.line;c.lineWidth=1;c.stroke();
- /* panel kanan: daftar + catatan */
- expRR(c,rx+.5,gy+.5,rw-1,gh-1,12);c.fillStyle=P.card;c.fill();c.strokeStyle=P.line;c.lineWidth=1;c.stroke();
- let ry=gy+pad,px=rx+pad;
- if(!a.length){expT(c,'Belum ada kegiatan untuk hari ini.',px,ry+24,'500 15px '+EXP_F,P.muted);ry+=48}
- rows.forEach((r,i)=>{let x=r.x,hh=r.h;expRR(c,px,ry+8,20,20,5);if(x.selesai){c.fillStyle=P.accent;c.fill();expT(c,'✓',px+10,ry+18.5,'800 14px '+EXP_F,'#ffffff','center')}else{c.fillStyle=P.bg;c.fill();c.strokeStyle=P.muted;c.lineWidth=1.6;c.stroke()}
-  r.ls.forEach((l,k)=>{let ty=ry+18+k*19;expT(c,l,px+32,ty,'700 15px '+EXP_F,x.selesai?P.muted:P.ink);if(x.selesai){c.font='700 15px '+EXP_F;let w=c.measureText(l).width;c.strokeStyle=P.muted;c.lineWidth=1;c.beginPath();c.moveTo(px+32,ty);c.lineTo(px+32+w,ty);c.stroke()}});
-  expT(c,(x.mulai?x.mulai+(x.selesaiJam?'–'+x.selesaiJam:''):'Tanpa jam')+' · '+(x.kategori||'Lainnya'),px+32,ry+18+r.ls.length*19+3,'500 12px '+EXP_F,P.muted);
-  expPil(c,P,x.prioritas||'—',px+pw,ry+7,expPri(x.prioritas,P.gelap),'right');
-  if(i<rows.length-1){c.strokeStyle=P.line;c.lineWidth=1;c.beginPath();c.moveTo(px,ry+hh-.5);c.lineTo(px+pw,ry+hh-.5);c.stroke()}ry+=hh});
- ry+=16;c.strokeStyle=P.line;c.lineWidth=1;c.beginPath();c.moveTo(px,ry-8.5);c.lineTo(px+pw,ry-8.5);c.stroke();expT(c,'CATATAN',px,ry+8,'800 12px '+EXP_F,P.muted);ry+=24;
- let n=Math.max(0,Math.floor((gy+gh-pad-ry)/34));for(let i=1;i<=n;i++){c.strokeStyle=P.line;c.lineWidth=1;c.beginPath();c.moveTo(px,ry+34*i-.5);c.lineTo(px+pw,ry+34*i-.5);c.stroke()}
- let ly=gy+gh+16;
+ c.restore();expRR(c,M+.5,gy+.5,lw-1,gh-1,12);c.strokeStyle=P.line;c.lineWidth=1;c.stroke();let ly=gy+gh+16;
  if(tanpa.length){c.font='500 14px '+EXP_F;let ls=expWrap(c,'Tanpa jam: '+tanpa.map(x=>x.nama).join('   |   '),iw,3);ls.forEach((l,i)=>expT(c,l,M,ly+8+i*20,'500 14px '+EXP_F,P.muted));ly+=ls.length*20+10}
  return {w:W,h:expFoot(c,P,W,ly+4)}}
 
@@ -731,11 +745,13 @@ function expBuat(){let P=expPal(EXP.latar),fn={mingguan:expMingguan,harian:expHa
  while(r.w*r.h*s*s>16000000&&s>1)s-=.25;let cv=document.createElement('canvas');cv.width=Math.round(r.w*s);cv.height=Math.round(r.h*s);let c=cv.getContext('2d');c.scale(s,s);c.fillStyle=P.bg;c.fillRect(0,0,r.w,r.h);fn(c,P);return cv}
 function expInfo(){if(EXP.jenis==='mingguan'){let m=pekanIni();return 'Pekan ke-'+nomorPekan(m)+' · '+formatTanggal(tanggalLokal(m))+' – '+formatTanggal(tanggalLokal(tambahHari(m,6)),{day:'numeric',month:'long',year:'numeric'})}if(EXP.jenis==='harian')return tanggalDari(tglHarian()).toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});return expDaftarData().desk}
 function expSegSync(){document.querySelectorAll('#gambarModal .seg').forEach(s=>s.querySelectorAll('button').forEach(b=>b.classList.toggle('on',EXP[s.dataset.k]===b.dataset.v)))}
-function expRender(){let p=$('expPrev');try{EXP.cv=expBuat();p.innerHTML='';p.appendChild(EXP.cv);$('expInfo').textContent='Isi gambar mengikuti tampilan saat ini: '+expInfo()+' · '+EXP.cv.width+'×'+EXP.cv.height+' px'}catch(e){EXP.cv=null;p.textContent='Gagal membuat gambar: '+e.message}}
+let _expTok=0;
+async function expBuatA(){let P=expPal(EXP.latar);if(EXP.jenis==='harian'){try{return await expHarianDom(P)}catch(e){console.warn('Gambar dari tampilan gagal, memakai cadangan:',e)}}return expBuat()}
+async function expRender(){let tok=++_expTok,p=$('expPrev');p.textContent='Membuat gambar…';try{let cv=await expBuatA();if(tok!==_expTok)return;EXP.cv=cv;p.innerHTML='';p.appendChild(cv);$('expInfo').textContent='Isi gambar mengikuti tampilan saat ini: '+expInfo()+' · '+cv.width+'×'+cv.height+' px'}catch(e){if(tok!==_expTok)return;EXP.cv=null;p.textContent='Gagal membuat gambar: '+e.message}}
 function bukaGambar(j){EXP.jenis=j;bukaModal('gambarModal');expSegSync();expRender()}
 function expPilih(k,v){EXP[k]=v;if(k==='latar'){try{localStorage.setItem('plannerGambarLatar',v)}catch(e){}}expSegSync();if(k!=='fmt'||!EXP.cv)expRender()}
 function expNama(){let t=EXP.jenis==='mingguan'?kunciMeta():EXP.jenis==='harian'?tglHarian():tanggalLokal(new Date());return 'planner-'+{mingguan:'mingguan',harian:'harian',daftar:'daftar-kegiatan'}[EXP.jenis]+'-'+t+'-latar-'+EXP.latar}
-function unduhGambar(){if(!EXP.cv)expRender();let cv=EXP.cv;if(!cv)return;let jpg=EXP.fmt==='jpg';cv.toBlob(b=>{if(!b){pesan('Gagal membuat berkas gambar');return}let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=expNama()+(jpg?'.jpg':'.png');document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);pesan('Gambar '+(jpg?'JPG':'PNG')+' diunduh')},jpg?'image/jpeg':'image/png',.93)}
+async function unduhGambar(){if(!EXP.cv)await expRender();let cv=EXP.cv;if(!cv)return;let jpg=EXP.fmt==='jpg';cv.toBlob(b=>{if(!b){pesan('Gagal membuat berkas gambar');return}let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=expNama()+(jpg?'.jpg':'.png');document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);pesan('Gambar '+(jpg?'JPG':'PNG')+' diunduh')},jpg?'image/jpeg':'image/png',.93)}
 document.getElementById('gambarModal').addEventListener('click',e=>{let b=e.target.closest&&e.target.closest('.seg button');if(b)expPilih(b.parentNode.dataset.k,b.dataset.v)});
 </script>
 </body></html>
