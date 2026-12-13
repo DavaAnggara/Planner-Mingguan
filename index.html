@@ -413,7 +413,7 @@ let hariTerakhir=tanggalLokal(new Date());
 function cekGantiHari(){let t=tanggalLokal(new Date());if(t!==hariTerakhir){hariTerakhir=t;renderSemua();pesan('Ganti hari: tampilan beralih ke hari ini')}else if($('schedule').classList.contains('active'))renderSchedule()}
 setInterval(cekGantiHari,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)cekGantiHari()});window.addEventListener('focus',cekGantiHari);
 const savedCloud=JSON.parse(localStorage.getItem(CLOUD_CFG)||'null');if(savedCloud){$('sbUrl').value=savedCloud.url;$('sbKey').value=savedCloud.key;initCloud()}
-if('serviceWorker'in navigator&&location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{}));
 </script>
 <script>
 /* ===== Pengingat & motivasi ===== */
@@ -609,6 +609,7 @@ if(!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))
  <div class="exp-row"><label>FORMAT BERKAS</label><div class="seg" data-k="fmt"><button type="button" data-v="png">PNG</button><button type="button" data-v="jpg">JPG</button></div></div>
  <p class="notice" id="expInfo"></p>
  <div class="exp-prev" id="expPrev"></div>
+ <div class="notice" style="margin-top:8px;text-align:right">Versi cetak gambar 3 · jadwal harian diambil dari tampilan</div>
  <div class="modalfoot"><button class="btn" type="button" onclick="closeModal('gambarModal')">Tutup</button><div class="modalactions"><button class="btn primary" type="button" onclick="unduhGambar()">⬇ Unduh gambar</button></div></div>
 </div></div>
 <script>
@@ -746,8 +747,8 @@ function expBuat(){let P=expPal(EXP.latar),fn={mingguan:expMingguan,harian:expHa
 function expInfo(){if(EXP.jenis==='mingguan'){let m=pekanIni();return 'Pekan ke-'+nomorPekan(m)+' · '+formatTanggal(tanggalLokal(m))+' – '+formatTanggal(tanggalLokal(tambahHari(m,6)),{day:'numeric',month:'long',year:'numeric'})}if(EXP.jenis==='harian')return tanggalDari(tglHarian()).toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});return expDaftarData().desk}
 function expSegSync(){document.querySelectorAll('#gambarModal .seg').forEach(s=>s.querySelectorAll('button').forEach(b=>b.classList.toggle('on',EXP[s.dataset.k]===b.dataset.v)))}
 let _expTok=0;
-async function expBuatA(){let P=expPal(EXP.latar);if(EXP.jenis==='harian'){try{return await expHarianDom(P)}catch(e){console.warn('Gambar dari tampilan gagal, memakai cadangan:',e)}}return expBuat()}
-async function expRender(){let tok=++_expTok,p=$('expPrev');p.textContent='Membuat gambar…';try{let cv=await expBuatA();if(tok!==_expTok)return;EXP.cv=cv;p.innerHTML='';p.appendChild(cv);$('expInfo').textContent='Isi gambar mengikuti tampilan saat ini: '+expInfo()+' · '+cv.width+'×'+cv.height+' px'}catch(e){if(tok!==_expTok)return;EXP.cv=null;p.textContent='Gagal membuat gambar: '+e.message}}
+async function expBuatA(){let P=expPal(EXP.latar);EXP.cadangan=false;if(EXP.jenis==='harian'){try{return await expHarianDom(P)}catch(e){console.warn('Gambar dari tampilan gagal, memakai cadangan:',e);EXP.cadangan=true}}return expBuat()}
+async function expRender(){let tok=++_expTok,p=$('expPrev');p.textContent='Membuat gambar…';try{let cv=await expBuatA();if(tok!==_expTok)return;EXP.cv=cv;p.innerHTML='';p.appendChild(cv);$('expInfo').textContent='Isi gambar mengikuti tampilan saat ini: '+expInfo()+' · '+cv.width+'×'+cv.height+' px'+(EXP.cadangan?' · mode cadangan (browser tidak bisa mengambil dari tampilan)':'')}catch(e){if(tok!==_expTok)return;EXP.cv=null;p.textContent='Gagal membuat gambar: '+e.message}}
 function bukaGambar(j){EXP.jenis=j;bukaModal('gambarModal');expSegSync();expRender()}
 function expPilih(k,v){EXP[k]=v;if(k==='latar'){try{localStorage.setItem('plannerGambarLatar',v)}catch(e){}}expSegSync();if(k!=='fmt'||!EXP.cv)expRender()}
 function expNama(){let t=EXP.jenis==='mingguan'?kunciMeta():EXP.jenis==='harian'?tglHarian():tanggalLokal(new Date());return 'planner-'+{mingguan:'mingguan',harian:'harian',daftar:'daftar-kegiatan'}[EXP.jenis]+'-'+t+'-latar-'+EXP.latar}
