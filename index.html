@@ -301,8 +301,42 @@ async function configureCloud(){let url=$('sbUrl').value.trim().replace(/\/$/,''
 async function initCloud(showMsg=false){let cfg;try{cfg=JSON.parse(localStorage.getItem(CLOUD_CFG)||'null')}catch{}if(!cfg)return;if(!window.supabase?.createClient){statusCloud('gagal memuat pustaka koneksi. Periksa internet dan muat ulang.');return}if(sb)return;sb=window.supabase.createClient(cfg.url,cfg.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});$('sbUrl').value=cfg.url;$('sbKey').value=cfg.key;sb.auth.onAuthStateChange((event,session)=>{if(session?.user){setTimeout(()=>aktifkanSinkronisasi(),0)}else{if(cloudChannel){sb.removeChannel(cloudChannel);cloudChannel=null}statusCloud('belum masuk. Data lokal tetap tersedia.')}});let {data:{session}}=await sb.auth.getSession();if(session)await aktifkanSinkronisasi();else statusCloud('koneksi tersimpan; silakan masuk dengan akun Anda.');if(showMsg)pesan('Koneksi cloud berhasil disimpan')}
 async function cloudLogin(daftar){if(!sb){await initCloud();if(!sb){pesan('Simpan koneksi cloud terlebih dahulu');return}}let email=$('cloudEmail').value.trim(),password=$('cloudPassword').value;if(!email||password.length<8){pesan('Masukkan email dan kata sandi minimal 8 karakter');return}statusCloud('menghubungkan akun…');let r=daftar?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});if(r.error){statusCloud('gagal: '+r.error.message);return}if(daftar&&!r.data.session){statusCloud('akun dibuat. Periksa email untuk konfirmasi, lalu masuk.');return}if(r.data.session)await aktifkanSinkronisasi()}
 async function cloudLogout(){if(sb)await sb.auth.signOut();statusCloud('keluar. Data lokal tidak dihapus.')}
-async function aktifkanSinkronisasi(){if(!sb||cloudBusy)return;cloudBusy=true;try{let {data:{user}}=await sb.auth.getUser();if(!user)return;statusCloud('mengambil data cloud…');let q=await sb.from('planner_data').select('payload,updated_at').eq('user_id',user.id).maybeSingle();if(q.error)throw q.error;if(q.data?.payload){data=q.data.payload;localStorage.setItem(KUNCI,JSON.stringify(data));lastCloudStamp=q.data.updated_at||'';renderSemua();statusCloud('tersinkron · '+user.email)}else{await uploadCloud(true);statusCloud('tersinkron · '+user.email)}if(cloudChannel)sb.removeChannel(cloudChannel);cloudChannel=sb.channel('planner-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'planner_data',filter:'user_id=eq.'+user.id},async payload=>{if(payload.new?.payload&&payload.new.updated_at!==lastCloudStamp&&!window._cloudSibuk&&!window._cloudTunda){lastCloudStamp=payload.new.updated_at;data=payload.new.payload;localStorage.setItem(KUNCI,JSON.stringify(data));renderSemua();statusCloud('diperbarui dari perangkat lain · '+user.email)}}).subscribe();}catch(e){statusCloud('gagal sinkron: '+(e.message||e));}finally{cloudBusy=false}}
-async function uploadCloud(first=false){window._cloudTunda=false;if(!sb)return;let {data:{user}}=await sb.auth.getUser();if(!user)return;window._cloudSibuk=(window._cloudSibuk||0)+1;try{let stamp=new Date().toISOString();lastCloudStamp=stamp;let r=await sb.from('planner_data').upsert({user_id:user.id,payload:data,updated_at:stamp},{onConflict:'user_id'});if(r.error)throw r.error;statusCloud('tersinkron · '+user.email)}catch(e){statusCloud('gagal mengirim data: '+e.message)}finally{window._cloudSibuk=Math.max(0,(window._cloudSibuk||1)-1)}}
+const KUNCI_BASE='plannerSyncBase.v1';
+const stabil=v=>v&&typeof v==='object'?(Array.isArray(v)?'['+v.map(stabil).join()+']':'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+stabil(v[k])).join()+'}'):JSON.stringify(v);
+const objek=v=>v&&typeof v==='object'&&!Array.isArray(v);
+const berId=a=>Array.isArray(a)&&a.every(x=>objek(x)&&x.id!=null);
+/* gabung 3 arah: b=terakhir sinkron, l=perangkat ini, r=cloud */
+function gabung(b,l,r){
+if(stabil(l)===stabil(r))return l;
+if(b!==undefined){if(stabil(l)===stabil(b))return r;if(stabil(r)===stabil(b))return l}
+else{if(l===undefined)return r;if(r===undefined)return l;if(typeof l==='boolean'&&typeof r==='boolean')return l||r}
+if(berId(l)&&berId(r)){let peta=a=>new Map((berId(a)?a:[]).map(x=>[x.id,x])),B=peta(b),L=peta(l),R=peta(r);
+return [...new Set([...R.keys(),...L.keys()])].map(id=>gabung(B.get(id),L.get(id),R.get(id))).filter(x=>x!==undefined)}
+if(objek(l)&&objek(r)){let o={};for(const k of new Set([...Object.keys(r),...Object.keys(l)])){let v=gabung(objek(b)?b[k]:undefined,l[k],r[k]);if(v!==undefined)o[k]=v}return o}
+return b===undefined?r:l}
+async function aktifkanSinkronisasi(){if(!sb)return;let {data:{session}}=await sb.auth.getSession();if(!session)return;let uid=session.user.id;
+if(!cloudChannel||window._cloudUid!==uid){if(cloudChannel)sb.removeChannel(cloudChannel);window._cloudUid=uid;cloudChannel=sb.channel('planner-'+uid).on('postgres_changes',{event:'*',schema:'public',table:'planner_data',filter:'user_id=eq.'+uid},()=>uploadCloud()).subscribe()}
+await uploadCloud()}
+async function uploadCloud(){if(!sb)return;if(cloudBusy){window._cloudUlang=true;return}cloudBusy=true;
+try{let {data:{session}}=await sb.auth.getSession();if(!session)return;let user=session.user;
+for(let coba=0;coba<4;coba++){
+let q=await sb.from('planner_data').select('payload,updated_at').eq('user_id',user.id).maybeSingle();if(q.error)throw q.error;
+let cloud=q.data?.payload,base=null;try{base=JSON.parse(localStorage.getItem(KUNCI_BASE)||'null')}catch(e){}
+let hasil=data;if(cloud)hasil=base&&base.uid!==user.id?cloud:gabung(base?.d,data,cloud);
+let berubah=stabil(hasil)!==stabil(data);
+if(berubah){data=hasil;localStorage.setItem(KUNCI,JSON.stringify(data));renderSemua();pushJadwalkan()}
+let kirim=JSON.parse(JSON.stringify(hasil));
+if(!cloud||stabil(kirim)!==stabil(cloud)){let isi={user_id:user.id,payload:kirim,updated_at:new Date().toISOString()};
+let r=q.data?await sb.from('planner_data').update(isi).eq('user_id',user.id).eq('updated_at',q.data.updated_at).select('user_id'):await sb.from('planner_data').insert(isi).select('user_id');
+if(r.error&&r.error.code!=='23505')throw r.error;
+if(r.error||!r.data.length)continue}
+localStorage.setItem(KUNCI_BASE,JSON.stringify({uid:user.id,d:kirim}));
+statusCloud('tersinkron '+new Date().toLocaleTimeString('id-ID')+' · '+user.email);return}
+throw new Error('cloud sedang sibuk, akan dicoba lagi')}
+catch(e){statusCloud('gagal sinkron: '+(e.message||e))}
+finally{cloudBusy=false;if(window._cloudUlang){window._cloudUlang=false;jadwalkanUpload()}}}
+document.addEventListener('visibilitychange',()=>uploadCloud());addEventListener('focus',()=>uploadCloud());addEventListener('online',()=>uploadCloud());
+setInterval(()=>{if(!document.hidden)uploadCloud()},15000);
 function pesan(s){let t=$('toast');t.textContent=s;t.style.display='block';clearTimeout(window._toast);window._toast=setTimeout(()=>t.style.display='none',2300)}
 function pekanIni(){return tambahHari(awalPekan(new Date()),geserPekan*7)}
 function kunciMeta(){return tanggalLokal(pekanIni())}
